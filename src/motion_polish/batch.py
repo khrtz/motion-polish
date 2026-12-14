@@ -58,6 +58,21 @@ def _file_hash(path: str) -> str:
     return h.hexdigest()
 
 
+@functools.lru_cache(maxsize=1)
+def code_hash() -> str:
+    """Hash of this package's source and of motion-audit's version: part of every cache key, so a
+    changed library never reuses stale stage results."""
+    h = hashlib.sha256(__version__.encode())
+    root = os.path.dirname(os.path.abspath(__file__))
+    for d, _, files in sorted(os.walk(root)):
+        for f in sorted(files):
+            if f.endswith(".py"):
+                with open(os.path.join(d, f), "rb") as fh:
+                    h.update(f.encode() + fh.read())
+    h.update(str(getattr(AU.MA, "__version__", "")).encode())
+    return h.hexdigest()[:16]
+
+
 @functools.lru_cache(maxsize=8)
 def _target(path: str, bone_map_json: str) -> Skeleton:
     from .io import load_skeleton
@@ -117,7 +132,7 @@ def process_clip(config_path: str, index: int, use_cache: bool = True) -> dict[s
     try:
         settings = _settings_for(cfg, job)
         target = _target(cfg.resolve(cfg.target), json.dumps(cfg.target_bone_map, sort_keys=True)) if cfg.target else None
-        key0 = _sha(__version__, _file_hash(job.path), job.animation, json.dumps(cfg.raw.get("inputs", []), sort_keys=True, default=str),
+        key0 = _sha(code_hash(), _file_hash(job.path), job.animation, json.dumps(cfg.raw.get("inputs", []), sort_keys=True, default=str),
                     job.name, _file_hash(cfg.resolve(cfg.target)) if cfg.target else "")
         keys: dict[str, str] = {}
         k = key0
@@ -226,6 +241,7 @@ def _write_outputs(cfg: RunConfig, job: ClipJob, res: Result, out_key: str, out_
         "policy": cfg.audit.fail_on,
         "policy_reasons": why,
         "motion_polish": __version__,
+        "code_hash": code_hash(),
         "config_hash": cfg.hash,
         "output_key": out_key,
         "frames": res.motion.n_frames,

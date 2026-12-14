@@ -218,6 +218,10 @@ def knee_reference(motion: Motion, side: str, pos: FloatArray | None = None) -> 
     agree = np.clip(2.0 * np.sum(fd * fwd, axis=-1, keepdims=True), 0.0, 1.0)
     w = length * agree
     ref = w * fd + (1 - w) * fwd
+    # a body that spins fast turns the reference fast too; a short Gaussian (50 ms) keeps the
+    # knee from following it in a single frame
+    sig = max(0.5, 0.05 * motion.fps)
+    ref = gaussian_filter1d(ref, sig, axis=0, mode="wrap" if motion.loop else "nearest")
     return ref / np.maximum(np.linalg.norm(ref, axis=-1, keepdims=True), 1e-12)
 
 

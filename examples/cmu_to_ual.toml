@@ -1,0 +1,103 @@
+# CMU motion capture (fetched by scripts/fetch_cmu.py) and two library clips, onto the
+# Quaternius UAL mannequin (CC0). Run from the repository root:
+#   python scripts/fetch_cmu.py
+#   motion-polish run examples/cmu_to_ual.toml
+[run]
+name = "cmu_to_ual"
+cache_dir = "../out/cache/cmu_to_ual"
+jobs = 2
+
+[target]
+skeleton = "../demo/assets/quaternius_ual/UAL1_Standard.glb"
+bone_map = "ual"
+
+[[inputs]]
+path = "../data/cmu/35_01.amc"
+name = "walk_35_01"
+bone_map = "cmu"
+[inputs.stages.loop]
+enabled = true
+[inputs.stages.retime]
+enabled = true
+speed = 1.4
+[inputs.stages.overlap]
+enabled = true
+[inputs.stages.root_motion]
+mode = "in_place"
+
+[[inputs]]
+path = "../data/cmu/02_01.amc"
+name = "walk_02_01"
+bone_map = "cmu"
+[inputs.stages.loop]
+enabled = true
+[inputs.stages.retime]
+enabled = true
+speed = 1.4
+[inputs.stages.root_motion]
+mode = "root_bone"
+
+[[inputs]]
+path = "../data/cmu/35_17.amc"
+name = "run_35_17"
+bone_map = "cmu"
+[inputs.stages.loop]
+enabled = true
+
+[[inputs]]
+path = "../data/cmu/09_01.amc"
+name = "run_09_01"
+bone_map = "cmu"
+[inputs.stages.loop]
+enabled = true
+
+[[inputs]]
+path = "../data/cmu/02_05.amc"
+name = "punch_02_05"
+bone_map = "cmu"
+[inputs.stages.overlap]
+enabled = true
+[inputs.stages.accents]
+enabled = true
+
+[[inputs]]
+path = "../data/cmu/02_07.amc"
+name = "sword_02_07"
+bone_map = "cmu"
+trim = [0.0, 16.0]          # the capture loses the actor after 16.6 s (the root spins in place)
+[inputs.stages.overlap]
+enabled = true
+[inputs.stages.accents]
+enabled = true
+
+# library clips already on the target skeleton: cleanup and in-place export only
+[[inputs]]
+path = "../demo/assets/quaternius_ual/UAL1_Standard.glb"
+animation = "Walk_Loop"
+name = "ual_{animation}"
+bone_map = "ual"
+[inputs.stages.loop]
+enabled = true
+search = false
+[inputs.stages.root_motion]
+mode = "in_place"
+
+[[inputs]]
+path = "../demo/assets/quaternius_ual/UAL1_Standard.glb"
+animation = "Jog_Fwd_Loop"
+name = "ual_{animation}"
+bone_map = "ual"
+[inputs.stages.loop]
+enabled = true
+search = false
+[inputs.stages.root_motion]
+mode = "in_place"
+
+[output]
+dir = "../out/cmu_to_ual"
+formats = ["glb", "bvh"]
+glb = "template"
+loop_suffix = "_loop"
+
+[audit]
+fail_on = "regression"

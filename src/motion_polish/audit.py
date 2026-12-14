@@ -104,7 +104,7 @@ def compare(before: MA.Report, after: MA.Report, *, rel_tol: float = 0.05, abs_t
         x, y = bv["value"], av["value"]
         if x is None or y is None:
             continue
-        if "info" in (bv["status"], av["status"]) and name != "foot_slide_total":
+        if ({"info", "skipped"} & {bv["status"], av["status"]}) and name != "foot_slide_total":
             continue  # an informational value (e.g. speed_match without an expected speed)
         t = tol.get(name, 1e-6)
         if name in LOWER_IS_BETTER and y > x * (1 + rel_tol) and y - x > t:

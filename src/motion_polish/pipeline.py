@@ -171,11 +171,13 @@ class Result:
 # ------------------------------------------------------------------ in place / root motion
 def estimate_travel_velocity(motion: Motion) -> np.ndarray:
     """Travel velocity of an in-place locomotion clip from its planted feet: while planted, a
-    foot moves backwards relative to the hips at the travel speed."""
+    foot moves backwards relative to the hips at the travel speed. Contacts are found by height
+    alone here: in an in-place clip a planted foot sweeps back at the travel speed (several m/s
+    for a jog), which the speed limits of the normal contact test would reject."""
     from .stages.footlock import ContactSettings, contact_point, detect_contacts
     pos = motion.positions()
     hips = pos[:, motion.carrier()]
-    cs = detect_contacts(motion, ContactSettings(speed_on_mps=3.0, speed_off_mps=4.0), pos)
+    cs = detect_contacts(motion, ContactSettings(speed_on_mps=50.0, speed_off_mps=50.0, speed_rel_travel=0.0), pos)
     vs = []
     for s in "lr":
         j = contact_point(motion, s)
