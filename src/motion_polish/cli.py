@@ -76,9 +76,22 @@ def _cmd_stages(a: argparse.Namespace) -> int:
             print(f"[stages.{s['stage']}]  # {s['what']}; {'on' if s['enabled_by_default'] else 'off'} by default"
                   + ("; audit-guarded" if s["guarded"] else ""))
             for k, v in s["settings"].items():
-                print(f"{k} = {json.dumps(v)}")
+                print(f"# {k} = (not set)" if v is None else f"{k} = {_toml_value(v)}")
             print()
     return 0
+
+
+def _toml_value(v: Any) -> str:
+    """A TOML literal for the ``stages`` listing (so it can be pasted into a config)."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, dict):
+        return "{ " + ", ".join(f"{k} = {_toml_value(x)}" for k, x in v.items() if x is not None) + " }"
+    if isinstance(v, (list, tuple)):
+        return "[" + ", ".join(_toml_value(x) for x in v) + "]"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    return json.dumps(str(v))
 
 
 def _cmd_inspect(a: argparse.Namespace) -> int:

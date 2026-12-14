@@ -29,8 +29,8 @@ class LoopSettings:
     min_s: float = 0.6
     max_s: float = 3.0
     #: Velocity term weight (s). 0.1 s: a 1 m/s difference costs as much as a 10 cm pose
-    #: difference, which separated the two half-cycles of a walk (mirror-image poses with
-    #: opposite leg velocities) on CMU 35_01.
+    #: difference. On CMU 35_01 at 30 fps the loop length (1.13 s) is the same for weights 0 to
+    #: 0.2; the weight moves where the cut falls (frame 31 at 0 and 0.05, frame 47 at 0.1 and 0.2).
     velocity_weight: float = 0.1
     #: Seam blend length (s).
     blend_s: float = 0.25
