@@ -48,6 +48,24 @@ class RetargetSettings:
     #: For ``feet="stance"``: frames whose toe height is within this of the clip's lowest (m) and
     #: whose toe speed is in the slowest third count as planted.
     stance_height_m: float = 0.02
+    #: Legs: ``"match"`` re-solves each leg with IK so the ankle sits where the source's ankle
+    #: sits relative to its hip joint, scaled like the hips' path; ``"rotations"`` copies the leg
+    #: rotations only. With "rotations" a source whose legs differ in length (CMU subject 35: the
+    #: right leg 15 mm longer) leaves one target foot floating, and the foot lock then lowers the
+    #: hips to reach it (measured: 44 mm, a visible crouch).
+    legs: str = "match"
+    #: Knees (with ``legs="match"``): ``"over_feet"`` bends each knee toward its foot's heading
+    #: (blended with the body's forward where the foot says nothing), ``"source"`` keeps the
+    #: source's bend plane. Skeletons put the hip joints in different places: CMU's are 19 cm
+    #: apart and its knees sit 37 mm (p95) inside the hip-ankle line in a plain walk, UAL's own
+    #: walk 0.6 mm. Copied onto the UAL mannequin that read as knock-knees.
+    knees: str = "over_feet"
+    #: Toes: ``"source"`` copies the source's toe rotation, ``"rest"`` keeps the toes at their rest
+    #: angle to the foot. Either way the floor stage bends the toes up where their tip would go
+    #: into the floor (CMU toes bend little at push-off: their tips dive 58 to 82 degrees below
+    #: level on a walk). "rest" for sources whose toes are noise; on UAL's own jog it put the tips
+    #: 5 cm into the floor, which the floor stage then had to bend back.
+    toes: str = "source"
 
 
 DEFAULT_RETARGET = RetargetSettings()
@@ -77,6 +95,12 @@ def _bone_dir(sk: Skeleton, pos: FloatArray, role: str) -> FloatArray:
         else:
             d = np.array([0.0, 1.0, 0.0])
     if role == "hips" and not (child and sk.has_role(child)):
+        d = np.array([0.0, 1.0, 0.0])
+    if role == "head":
+        # the head ends the chain: its "bone" is whatever joint a rig hangs off it (CMU: the top
+        # of the head; UAL: nothing, so the neck's line, 11 degrees forward). Rest heads face
+        # forward upright in both, so the head's frame is the world's. Taken from the joints,
+        # the UAL head looked 13 degrees further up than the CMU actor's on every walk.
         d = np.array([0.0, 1.0, 0.0])
     n = np.linalg.norm(d)
     return d / n if n > 1e-9 else np.array([0.0, 1.0, 0.0])
@@ -130,7 +154,8 @@ def retarget(motion: Motion, target: Skeleton, settings: RetargetSettings = DEFA
         if missing:
             raise ValueError(f"{what} skeleton lacks roles {missing} (bone map {sk.bone_map!r}); "
                              "pass a bone map {role: joint name}")
-    roles = [r for r in ROLES if r != "root" and src.has_role(r) and target.has_role(r)]
+    roles = [r for r in ROLES if r != "root" and src.has_role(r) and target.has_role(r)
+             and not (settings.toes == "rest" and r.startswith("toes_"))]
     s_idx = [src.role(r) for r in roles]
     t_idx = [target.role(r) for r in roles]
     _, s_rest_rot = src.rest_world()
@@ -174,10 +199,20 @@ def retarget(motion: Motion, target: Skeleton, settings: RetargetSettings = DEFA
     world = np.zeros((f, n, 4))
     local = np.zeros((f, n, 4))
     k_of = {j: k for k, j in enumerate(t_idx)}
+    # joints without a role (fingers, twist bones, extras) that the source has by the same name
+    # take the source's turn from its rest; others stay at rest. Without this a UAL clip run
+    # onto the UAL skeleton lost its finger animation (closed hands came out open).
+    src_index = {nm: i for i, nm in enumerate(src.names)}
+    src_rest_local = np.asarray(src.rest_rotations)
     for j, p in enumerate(target.parents):
         if j in k_of:
             world[:, j] = want[:, k_of[j]]
             local[:, j] = world[:, j] if p < 0 else Q.mul(Q.inv(world[:, p]), world[:, j])
+        elif p >= 0 and target.names[j] in src_index:
+            i = src_index[target.names[j]]
+            turn = Q.mul(Q.inv(src_rest_local[i])[None], motion.rotations[:, i])
+            local[:, j] = Q.mul(rest_local[j][None], turn)
+            world[:, j] = Q.mul(world[:, p], local[:, j])
         else:
             local[:, j] = rest_local[j]
             world[:, j] = local[:, j] if p < 0 else Q.mul(world[:, p], local[:, j])
@@ -193,11 +228,61 @@ def retarget(motion: Motion, target: Skeleton, settings: RetargetSettings = DEFA
     th = target.role("hips")
     cur = out.positions()[:, th]
     out.move_joint_world(th, path - cur)
+    if settings.legs == "match":
+        out = _match_legs(out, motion, pos, qy, k, settings.knees == "over_feet")
     if settings.height == "floor":
         out = put_on_floor(out)
     out.meta["retarget"] = {"scale": k, "yaw_deg": float(np.degrees(yaw)), "roles": len(roles),
                             "stance_calibrated": calibrated}
     return out
+
+
+def _match_legs(out: Motion, source: Motion, src_pos: FloatArray, qy: FloatArray, k: float,
+                over_feet: bool) -> Motion:
+    """Re-solve each target leg so its ankle is where the source's ankle is relative to the hip
+    joint, scaled like the hips' path (``k``, one factor for both legs).
+
+    Tried and dropped: carrying the ball of the foot instead of the ankle. Feet differ in length
+    (UAL ankle to ball 172 mm, CMU 123 mm after scaling), so with the ball carried the UAL ankle
+    sat further back and the legs bent more through the whole clip (knee bend p10 21 -> 35
+    degrees on CMU 35_01: a crouch)."""
+    from .ik import apply_limb_ik
+    tgt, src = out.skeleton, source.skeleton
+    tpos = out.positions()
+    t_rest = contact_rest_heights(tgt)
+    point = "foot"
+    # planted, the two feet should differ in height as the target's rest feet do, not as the
+    # source's: CMU 02_01's planted ankles are 49 and 65 mm up, which left one UAL foot floating
+    # 4 to 6 cm through its stance. Only the left-right difference is corrected here; the common
+    # part is the floor placement's job, which moves the whole body.
+    off = {s: t_rest[tgt.names[tgt.role(f"{point}_{s}")]]
+           - k * _planted_height(src_pos[:, src.role(f"{point}_{s}"), 1], src_pos, src) for s in "lr"}
+    mean_off = (off["l"] + off["r"]) / 2
+    for s in "lr":
+        hip_t = tpos[:, tgt.role(f"upper_leg_{s}")]
+        rel = src_pos[:, src.role(f"{point}_{s}")] - src_pos[:, src.role(f"upper_leg_{s}")]
+        goal = hip_t + Q.rotate(qy, rel) * k
+        goal[:, 1] += off[s] - mean_off
+        if over_feet:
+            from .footlock import knee_guide, knee_heading
+            _, trust = knee_guide(out, s, tpos)
+            ref = knee_heading(out, s, tpos)
+            out = apply_limb_ik(out, tgt.role(f"upper_leg_{s}"), tgt.role(f"lower_leg_{s}"), tgt.role(f"foot_{s}"),
+                                goal, forward=ref, pole_bias=0.0, knee_forward=True, max_reach=1.0,
+                                forward_weight=trust, pole_follow=1.0)
+        else:
+            out = apply_limb_ik(out, tgt.role(f"upper_leg_{s}"), tgt.role(f"lower_leg_{s}"), tgt.role(f"foot_{s}"),
+                                goal, pole_bias=0.0, knee_forward=False, max_reach=1.0)
+    return out
+
+
+def _planted_height(y: FloatArray, pos: FloatArray, sk: Skeleton) -> float:
+    """Height of a joint above the source's floor (its lowest foot point) while planted: the 5th
+    percentile over the clip."""
+    pts = [sk.role(f"foot_{s}") for s in "lr"]
+    pts += [j for a in list(pts) for j in sk.descendants(a)]
+    floor = float(np.percentile(pos[:, pts, 1].min(axis=1), 2))
+    return float(np.percentile(y, 5)) - floor
 
 
 def contact_rest_heights(sk: Skeleton) -> dict[str, float]:

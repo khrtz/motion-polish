@@ -3,7 +3,7 @@
     blender -b --factory-startup --python scripts/blender_hero.py -- --json hero.json --out DIR
         --frames 90 | 0:103:2  [--width 1600 --height 800 --samples 96]
 
-Two UAL mannequins side by side (left: plain transfer, right: motion-polish), a light floor, a sun
+Two UAL mannequins side by side (left: the damaged walk, right: motion-polish), a light floor, a sun
 and an area light, Cycles on the GPU when there is one. Orange discs on the floor mark the ball of
 each foot on planted frames up to the current frame. With --follow the camera moves along with them.
 Writes DIR/NNNN.png per frame and DIR/heads.json (where the heads are in the frame, for labels).

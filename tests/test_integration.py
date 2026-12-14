@@ -26,6 +26,36 @@ def test_cmu_walk_onto_ual(clip):
     assert a["floor_penetration"] < 1.0
     assert a["loop_seam"] < 1.0
     assert not res.comparison().regressions
+    assert not res.pose["regressions"]
+    # the knees stay over the line hip - ankle and the feet do not cross (the plain CMU transfer
+    # had the knees 37 mm inside and read as knock-knees)
+    assert res.pose["after"]["knee_inward_mm"] < 25
+    assert res.pose["after"]["feet_cross_mm"] < 5
+
+
+@pytest.mark.cmu
+@pytest.mark.parametrize("clip", ["35_01", "02_01", "35_17", "02_07"])
+def test_cmu_bone_directions_onto_ual(clip):
+    """Copying rotations onto UAL points every bone where the CMU bone points (rest poses, roll,
+    ASF axes and sides handled); the default transfer changes only the legs, by a few degrees."""
+    from motion_polish.pipeline import plain_transfer
+    from motion_polish.stages.retarget import RetargetSettings
+    from motion_polish.stages.twist import fix_rotations
+    src = load(os.path.join(CMU_DIR, clip + ".amc")).trim(0.0, 10.0)
+    tgt = load_skeleton(UAL)
+    for legs, leg_limit in (("rotations", 0.1), ("match", 12.0)):
+        st = PolishSettings()
+        st.enable("retarget", RetargetSettings(legs=legs, feet="rest"))
+        out = plain_transfer(src, st, tgt)
+        d = AU.bone_directions(fix_rotations(src).resample(out.fps), out)
+        for name, v in d.items():
+            if name == "hips->head":
+                limit = 8.0      # CMU bends its spine over 5 joints, UAL over 3: the line differs a little
+            elif "leg" in name or "foot" in name:
+                limit = leg_limit
+            else:
+                limit = 0.5
+            assert v["p95"] < limit, (name, v)
 
 
 @pytest.mark.blender

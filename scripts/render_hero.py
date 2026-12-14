@@ -1,9 +1,11 @@
-"""The README hero: plain transfer vs motion-polish on the Quaternius UAL mannequin, rendered by
-Blender in the background (``-b``, no window), plus a looping GIF.
+"""The README hero: a damaged walk vs the same walk after motion-polish, on the Quaternius UAL
+mannequin, rendered by Blender in the background (``-b``, no window), plus a looping GIF.
 
-The clip is one CMU 35_01 walk cycle with all damage added (data/degraded/walk_everything.bvh, from
-scripts/make_degraded.py), played three cycles. Orange marks: where the ball of each foot is on
-each frame the contact detector counts as planted (a smear means the foot slides).
+The clip is UAL's own Walk_Loop (CC0, made for this skeleton, so no transfer is involved), given
+its travel back from its planted feet and then damaged with ``degrade.everything`` (foot slide,
+jitter, two twist flips, sunk 25 mm into the floor, a seam that does not close), played three
+cycles. Orange marks: where the ball of each foot is on each frame the contact detector counts as
+planted (a smear means the foot slides).
 
     python scripts/render_hero.py [--blender PATH] [--samples 96]
 
@@ -23,9 +25,10 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from motion_polish.io import load, load_skeleton, write_glb  # noqa: E402
+from motion_polish import degrade  # noqa: E402
+from motion_polish.io import load, write_glb  # noqa: E402
 from motion_polish.io.fbx import find_blender  # noqa: E402
-from motion_polish.pipeline import PolishSettings, plain_transfer, polish  # noqa: E402
+from motion_polish.pipeline import InPlaceSettings, PolishSettings, attach_travel, polish  # noqa: E402
 from motion_polish.stages.footlock import detect_contacts  # noqa: E402
 from motion_polish.stages.loop import LoopSettings  # noqa: E402
 
@@ -39,12 +42,12 @@ CYCLES = 3
 
 def prepare() -> dict:
     os.makedirs(WORK, exist_ok=True)
-    tgt = load_skeleton(UAL)
-    m = load(os.path.join(ROOT, "data", "degraded", "walk_everything.bvh"), bone_map="cmu", loop=True)
+    clean = load(UAL, animation="Walk_Loop", bone_map="ual", loop=True)
+    clean, _ = attach_travel(clean, InPlaceSettings(mode=True))
+    before = degrade.everything(clean, seed=0)
     st = PolishSettings()
     st.enable("loop", LoopSettings(search=False))
-    after = polish(m, st, tgt).motion
-    before = plain_transfer(m, st, tgt)
+    after = polish(before, st).motion
     info = {"fps": before.fps, "clips": {}}
     for name, mo in (("before", before), ("after", after)):
         t = np.arange(int(round(mo.duration * CYCLES * mo.fps)) + 1) / mo.fps
@@ -84,9 +87,9 @@ def label(img: Image.Image, heads: list, scale: float) -> Image.Image:
     d = ImageDraw.Draw(img)
     w, h = img.size
     f = font(int(26 * scale))
-    for text, (x, y), color in zip(("plain transfer", "motion-polish"), heads, (INK, ACCENT)):
+    for text, (x, y), color in zip(("damaged walk", "motion-polish"), heads, (INK, ACCENT)):
         tw = d.textlength(text, font=f)
-        d.text((w * x - tw / 2, max(4.0, h * y - 52 * scale)), text, font=f, fill=color)
+        d.text((w * x - tw / 2, max(4.0, h * y - 78 * scale)), text, font=f, fill=color)
     return img
 
 

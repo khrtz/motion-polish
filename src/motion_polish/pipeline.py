@@ -166,6 +166,9 @@ class Result:
     #: For each check the result is worse in than the plain transfer: the first stage after which
     #: it was worse (only stages run in this call; cached ones are not re-measured).
     attribution: dict[str, str] = field(default_factory=dict)
+    #: ``audit.pose`` numbers of the plain transfer and of the result, and the pose checks the
+    #: result is worse in (``audit.pose_regressions``).
+    pose: dict[str, Any] = field(default_factory=dict)
 
     def comparison(self) -> AU.Comparison:
         return AU.compare(self.baseline, self.final)
@@ -356,9 +359,28 @@ def polish(motion: Motion, settings: PolishSettings | None = None, target: Skele
             on_stage(stage.name, m)
     final = AU.audit(m, th, expected_speed=expected)
     attribution = _attribute(baseline, final, trail, th, expected)
+    pose = _pose(before, m, trail, attribution)
     for check, where in attribution.items():
         warnings.append(f"{check} is worse than the plain transfer from the {where} stage on")
-    return Result(m, records, baseline, final, source_report, warnings, before, attribution)
+    return Result(m, records, baseline, final, source_report, warnings, before, attribution, pose)
+
+
+def _pose(before: Motion, after: Motion, trail: list[tuple[str, Motion]], attribution: dict[str, str]) -> dict[str, Any]:
+    """Pose numbers before and after, and the first stage each pose regression appears at."""
+    try:
+        b, a = AU.pose(before), AU.pose(after)
+    except (KeyError, ValueError):          # a skeleton without legs
+        return {}
+    bad = AU.pose_regressions(b, a)
+    for name, mm in trail:
+        if not bad or all(x in attribution for x in bad):
+            break
+        if mm.skeleton.names != after.skeleton.names:
+            continue
+        for x in AU.pose_regressions(b, AU.pose(mm)):
+            if x in bad:
+                attribution.setdefault(x, name)
+    return {"before": b, "after": a, "regressions": bad}
 
 
 def _attribute(baseline: Any, final: Any, trail: list[tuple[str, Motion]], th: Any,

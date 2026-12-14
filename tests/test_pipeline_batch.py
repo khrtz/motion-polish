@@ -165,3 +165,28 @@ def test_regression_is_traced_to_its_stage(walk, monkeypatch):
     res = P.polish(m, P.PolishSettings())
     assert res.attribution.get("twist_flip") == "rom"
     assert any("twist_flip" in w and "rom" in w for w in res.warnings)
+
+
+def test_pose_checks_catch_a_crouch(walk, monkeypatch):
+    """A stage that lowers the hips (legs bent to keep the feet) is reported as a crouch."""
+    from motion_polish import pipeline as P
+    from motion_polish.stages.ik import apply_limb_ik
+
+    m, _ = walk
+    def crouch(motion, settings):
+        sk = motion.skeleton
+        pos = motion.positions()
+        out = motion.copy()
+        vec = np.zeros((out.n_frames, 3))
+        vec[:, 1] = -0.08
+        out.move_joint_world(out.carrier(), vec)
+        for s in "lr":
+            out = apply_limb_ik(out, sk.role(f"upper_leg_{s}"), sk.role(f"lower_leg_{s}"), sk.role(f"foot_{s}"),
+                                pos[:, sk.role(f"foot_{s}")], pole_bias=0.0, knee_forward=False)
+        return out
+    stages = [s if s.name != "rom" else dataclasses.replace(s, fn=crouch) for s in P.STAGES]
+    monkeypatch.setattr(P, "STAGES", stages)
+    res = P.polish(m, P.PolishSettings())
+    assert "crouch" in res.pose["regressions"]
+    assert res.attribution.get("crouch") == "rom"
+    assert AU.pose(res.motion)["hip_height_leg"] < AU.pose(res.before)["hip_height_leg"] - 0.05

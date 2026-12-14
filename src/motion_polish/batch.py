@@ -198,10 +198,10 @@ def process_clip(config_path: str, index: int, use_cache: bool = True) -> dict[s
         return rec
 
 
-def _policy(cfg: RunConfig, cmp: AU.Comparison, final: Any) -> tuple[str, list[str]]:
+def _policy(cfg: RunConfig, cmp: AU.Comparison, final: Any, pose_bad: list[str] | None = None) -> tuple[str, list[str]]:
     why: list[str] = []
     if cfg.audit.fail_on == "regression":
-        why = sorted(set(cmp.regressions) | set(cmp.newly_failed))
+        why = sorted(set(cmp.regressions) | set(cmp.newly_failed) | set(pose_bad or []))
     elif cfg.audit.fail_on == "gate":
         why = [c.name for c in final.failures]
     return ("audit_failed" if why else "ok"), why
@@ -225,7 +225,7 @@ def _write_outputs(cfg: RunConfig, job: ClipJob, res: Result, out_key: str, out_
         write_bvh(m, p, units=cfg.output.bvh_units)
         outputs.append(os.path.basename(p))
     cmp = res.comparison()
-    status, why = _policy(cfg, cmp, res.final)
+    status, why = _policy(cfg, cmp, res.final, res.pose.get("regressions"))
     root = res.motion.meta.get("_stage_info", {}).get("root_motion", {})
     godot = {
         "animation": m.name,
@@ -253,6 +253,7 @@ def _write_outputs(cfg: RunConfig, job: ClipJob, res: Result, out_key: str, out_
                    for s in res.stages],
         "audit": {"source": AU.values(res.source) if res.source is not None else None, **cmp.to_dict(),
                   "worse_from_stage": res.attribution},
+        "pose": res.pose,
         "jitter_mps2": {"before": AU.jitter(res.before) if res.before is not None else None,
                         "after": AU.jitter(res.motion)},
         "warnings": res.warnings,
@@ -279,6 +280,12 @@ def report_markdown(name: str, rec: dict[str, Any]) -> str:
                 return "-"
             return f"{x:.3g} {v.get('unit', '')} ({v.get('status')})".strip()
         lines.append(f"| {k} | {f(bv)} | {f(av)} | {av.get('limit', '')} |")
+    pose = rec.get("pose") or {}
+    if pose:
+        lines += ["", "| pose | before | after |", "|---|---:|---:|"]
+        lines += [f"| {k} | {pose['before'][k]:.3g} | {pose['after'][k]:.3g} |" for k in pose["after"]]
+        if pose.get("regressions"):
+            lines += ["", "pose worse than the plain transfer: " + ", ".join(pose["regressions"])]
     lines += ["", "| stage | status | s |", "|---|---|---:|"]
     lines += [f"| {s['name']} | {s['status']} | {s['seconds']:.3f} |" for s in rec["stages"]]
     if rec["warnings"]:

@@ -125,3 +125,26 @@ def test_rom_limits_hinges(walk):
     for s in "lr":
         fl = flexion(*(p[:, sk.role(f"{r}_{s}")] for r in ("upper_leg", "lower_leg", "foot")))
         assert fl.max() <= 20.0 + 1e-6
+
+
+def test_a_sunk_clip_is_moved_up_not_crouched(walk):
+    """A whole clip sunk into the floor comes back up with its legs as they were (``settle``):
+    lifting only the feet bent the knees."""
+    m, _ = walk
+    clean, _ = lock_feet(m)
+    fixed, _ = lock_feet(degrade.sink(m, 25.0))
+    assert abs(fixed.meta["footlock"]["settle_m"] - clean.meta["footlock"]["settle_m"] - 0.025) < 1e-6
+    a, b = AU.pose(clean), AU.pose(fixed)
+    assert abs(a["knee_bend_p10_deg"] - b["knee_bend_p10_deg"]) < 0.5
+    assert abs(a["hip_height_leg"] - b["hip_height_leg"]) < 0.005
+
+
+def test_a_contact_over_the_loop_seam_is_one_contact():
+    """A loop is stored closed (last frame = first): a contact that runs over the seam is one
+    contact, its end frames then its start frames. Taken as two, CMU 02_01's looped walk held the
+    two halves 13 mm apart and the foot jumped on the last frame."""
+    from motion_polish.stages.footlock import _contact_groups
+    c = np.array([1, 1, 0, 0, 1, 1, 0, 1, 1, 1], bool)        # 10 frames, the last repeats the first
+    groups = [g.tolist() for g in _contact_groups(c, loop=True)]
+    assert groups == [[7, 8, 0, 1], [4, 5]]
+    assert [g.tolist() for g in _contact_groups(c, loop=False)] == [[0, 1], [4, 5], [7, 8, 9]]

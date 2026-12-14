@@ -132,8 +132,10 @@ def bars(deg: dict, cmu: dict) -> None:
                 ax.text(top * 0.02, yi + 0.19, "n/a", va="center", fontsize=10, color=INK2)
             if np.isnan(av):
                 ax.text(top * 0.02, yi - 0.19, "n/a", va="center", fontsize=10, color=INK2)
-            elif av < top * 0.005:
+            elif av < 1e-9:
                 ax.text(top * 0.015, yi - 0.19, "0", va="center", fontsize=10, color=ACCENT)
+            elif av < top * 0.02:      # too short to see: print the value
+                ax.text(top * 0.025, yi - 0.19, f"{av:.2g}", va="center", fontsize=10, color=ACCENT)
         if key == "twist_flip":
             ax.axvline(90, color=INK2, lw=1, ls="--")
             ax.text(91, y[-1] - 0.9, "limit 90", fontsize=11, color=INK2)

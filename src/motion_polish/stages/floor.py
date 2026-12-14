@@ -1,9 +1,14 @@
 """Floor penetration: feet (and optionally the whole body) kept above the floor.
 
 Each foot joint and the joints below it (toes, toe tips) has a rest height above the floor (from
-the skeleton's rest pose). Wherever one of them is lower than that, the foot is lifted by the
-deficit with leg IK. The lift is spread over neighbouring frames (a max filter, then a Gaussian,
-never less than the deficit) so the foot does not pop up on one frame.
+the skeleton's rest pose). A toe tip below its height is fixed first by bending the toes up at the
+ball (what a foot does at push-off). Wherever the ankle or the ball is still lower than its rest
+height, the foot is lifted by the deficit with leg IK. The lift is spread over neighbouring frames
+(a max filter, then a Gaussian, never less than the deficit) so the foot does not pop up on one
+frame.
+
+Lifting the whole leg for a toe tip, as an earlier version did, bent the knees by 20 degrees
+through a whole CMU walk (its toes point into the floor) and read as a crouch.
 """
 from __future__ import annotations
 
@@ -12,8 +17,9 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 
+from .. import quat as Q
 from ..motion import Motion
-from .footlock import knee_guide
+from .footlock import knee_guide, knee_heading
 from .ik import apply_limb_ik
 from .retarget import contact_rest_heights
 
@@ -47,11 +53,52 @@ def ease_up(deficit: np.ndarray, w: int, loop: bool) -> np.ndarray:
     return d
 
 
+def bend_toes(motion: Motion, floor_height: float = 0.0) -> tuple[Motion, dict[str, float]]:
+    """Turn each toes joint up about its sideways axis where its tip is below its rest height."""
+    sk = motion.skeleton
+    rest = contact_rest_heights(sk)
+    out = motion
+    bent: dict[str, float] = {}
+    up = np.array([0.0, 1.0, 0.0])
+    for s in "lr":
+        if not sk.has_role(f"toes_{s}"):
+            continue
+        toe = sk.role(f"toes_{s}")
+        kids = [c for c in sk.children(toe)]
+        if not kids:
+            continue
+        tip = kids[0]
+        pos, rot = out.fk()
+        v = pos[:, tip] - pos[:, toe]
+        length = np.linalg.norm(v, axis=-1)
+        goal_y = floor_height + rest[sk.names[tip]]
+        need = goal_y - pos[:, tip, 1]
+        if need.max() < 1e-5:
+            continue
+        cur = np.arcsin(np.clip(v[:, 1] / np.maximum(length, 1e-9), -1.0, 1.0))
+        want = np.arcsin(np.clip((goal_y - pos[:, toe, 1]) / np.maximum(length, 1e-9), -1.0, 1.0))
+        ang = np.where(need > 0.0, np.maximum(want - cur, 0.0), 0.0)
+        # eased in and out over 0.2 s (bent in one frame, the toes turned 40 degrees per frame)
+        ang = ease_up(ang, max(1, int(round(0.2 * motion.fps))), motion.loop)
+        # the toes' own sideways axis, carried by their rotation (an axis from the toe's
+        # heading flips when the foot points down: 44 degrees per frame on a CMU run)
+        rpos, rrot = sk.rest_world()
+        axis_rest = np.cross(rpos[tip] - rpos[toe], up)
+        axis_rest /= max(float(np.linalg.norm(axis_rest)), 1e-12)
+        axis = Q.rotate(rot[:, toe], Q.rotate(Q.inv(rrot[toe]), axis_rest)[None])
+        dq = Q.from_axis_angle(axis, ang)
+        out = out.copy()
+        out.set_world_rotations([toe], Q.mul(dq, rot[:, toe])[:, None], rot)
+        bent[s] = float(np.degrees(ang.max()))
+    return out, bent
+
+
 def fix_floor(motion: Motion, settings: FloorSettings = DEFAULT_FLOOR) -> Motion:
     sk = motion.skeleton
     rest = contact_rest_heights(sk)
     w = max(1, int(round(settings.smooth_s * motion.fps)))
-    out = motion
+    out, bent = bend_toes(motion, settings.floor_height)
+    out, _ = bend_toes(out, settings.floor_height)          # a second pass takes up the last mm
     lifted = {}
     feet_joints: set[int] = set()
     for s in "lr":
@@ -60,6 +107,10 @@ def fix_floor(motion: Motion, settings: FloorSettings = DEFAULT_FLOOR) -> Motion
         foot = sk.role(f"foot_{s}")
         chain = [foot] + sk.descendants(foot)
         feet_joints.update(chain)
+        if sk.has_role(f"toes_{s}"):
+            # the toe tips were handled by bending the toes; the ball and the ankle are lifted
+            toe = sk.role(f"toes_{s}")
+            chain = [j for j in chain if j == toe or not sk.is_ancestor(toe, j)]
         pos = out.positions()
         deficit = np.zeros(out.n_frames)
         for j in chain:
@@ -71,7 +122,8 @@ def fix_floor(motion: Motion, settings: FloorSettings = DEFAULT_FLOOR) -> Motion
         lift = ease_up(deficit, w, out.loop)
         tgt = pos[:, foot].copy()
         tgt[:, 1] += lift
-        ref, trust = knee_guide(out, s, pos)
+        _, trust = knee_guide(out, s, pos)
+        ref = knee_heading(out, s, pos)
         out = apply_limb_ik(out, sk.role(f"upper_leg_{s}"), sk.role(f"lower_leg_{s}"), foot, tgt,
                             forward=ref, forward_weight=trust)
     body_lift = 0.0
@@ -87,5 +139,5 @@ def fix_floor(motion: Motion, settings: FloorSettings = DEFAULT_FLOOR) -> Motion
             vec = np.zeros((out.n_frames, 3))
             vec[:, 1] = lift
             out.move_joint_world(out.carrier(), vec)
-    out.meta["floor"] = {"foot_lift_max_m": lifted, "body_lift_max_m": body_lift}
+    out.meta["floor"] = {"foot_lift_max_m": lifted, "toes_bent_max_deg": bent, "body_lift_max_m": body_lift}
     return out
