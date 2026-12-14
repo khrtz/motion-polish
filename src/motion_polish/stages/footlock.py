@@ -76,6 +76,15 @@ class FootLockSettings:
     #: larger ones (the ball still coming down at heel strike) keep their shape. Equal to
     #: ``contacts.height_on_m`` by default: what counts as planted is held flat.
     flat_band_m: float = 0.03
+    #: Frames next to a contact that skim the floor after the correction join the contact, up to
+    #: this long on each side (s). Without a cap the growth fed itself (each held frame is pinned
+    #: down, which lowers the next one): on the synthetic walk the contacts grew from 64 % to 80 %
+    #: of the frames and the swing foot was pulled 19 cm.
+    max_grow_s: float = 0.07
+    #: Between contacts the correction fades out while the foot is this high above its rest
+    #: height, as a fraction of leg length (from, to): a foot that goes up high (a kick, a
+    #: jump, a roll) follows the clip. Normal walk and run swings stay below ``from``.
+    fade_height_leg: tuple[float, float] = (0.35, 0.6)
     #: Smoothing (s) of the hips drop that lets legs reach their locked feet.
     hip_drop_smooth_s: float = 0.1
 
@@ -198,12 +207,38 @@ def displacement(p: FloatArray, contact: np.ndarray, rest_h: float | None, band:
 
 
 def knee_reference(motion: Motion, side: str, pos: FloatArray | None = None) -> FloatArray:
+    return knee_guide(motion, side, pos)[0]
+
+
+def knee_guide(motion: Motion, side: str, pos: FloatArray | None = None) -> tuple[FloatArray, FloatArray]:
+    """``(reference, trust)``: ``knee_reference`` and how far to trust it per frame (0..1).
+
+    The body's forward comes from the hip line, which says nothing when the pelvis is tipped
+    on its side (a cartwheel, a roll: CMU 02_07 at 14.7 s, where it turned 104 degrees in one
+    frame). Trust falls to 0 when the hip line is tilted more than 60 degrees from level or the
+    reference turns faster than 20 degrees per frame (at 30 fps); IK then keeps the clip's own
+    knee there."""
+    sk = motion.skeleton
+    if pos is None:
+        pos = motion.positions()
+    ref = _knee_reference(motion, side, pos)
+    hl = pos[:, sk.role("upper_leg_l")] - pos[:, sk.role("upper_leg_r")]
+    level = np.linalg.norm(hl[:, [0, 2]], axis=-1) / np.maximum(np.linalg.norm(hl, axis=-1), 1e-12)
+    trust = _smoothstep((level - 0.5) / 0.3)
+    if len(ref) > 1:
+        step = np.degrees(np.arccos(np.clip(np.sum(ref[1:] * ref[:-1], axis=-1), -1.0, 1.0))) * 30.0 / motion.fps
+        rate = np.maximum(np.concatenate([step[:1], step]), np.concatenate([step, step[-1:]]))
+        trust = trust * (1.0 - _smoothstep((rate - 10.0) / 10.0))
+    sig = max(0.5, 0.05 * motion.fps)
+    trust = np.minimum(trust, gaussian_filter1d(trust, sig, mode="wrap" if motion.loop else "nearest"))
+    return ref, trust
+
+
+def _knee_reference(motion: Motion, side: str, pos: FloatArray) -> FloatArray:
     """Where a knee should point, per frame: the horizontal direction of its foot (ankle to toes),
     falling back to the body's forward. The foot is a better guide than the hips in wide or
     turned stances (a lunge to the side, a sword stance), where the knee follows the toes."""
     sk = motion.skeleton
-    if pos is None:
-        pos = motion.positions()
     fwd = sk.forward(pos)
     if not sk.has_role(f"toes_{side}"):
         return fwd
@@ -249,8 +284,11 @@ def lock_feet(motion: Motion, settings: FootLockSettings = DEFAULT_FOOTLOCK,
         p = pos[:, j]
         rh = rest_height(motion, j, pos) if settings.pin_height else None
         # the correction lowers a contact's end onto the floor; frames next to it that end up
-        # skimming the floor after the correction are held too (repeat until nothing changes)
-        for _ in range(8):
+        # skimming the floor after the correction are held too (one frame per pass, up to
+        # ``max_grow_s``)
+        passes = max(1, int(round(settings.max_grow_s * motion.fps)))
+        slow = np.linalg.norm(np.gradient(p[:, [0, 2]], axis=0), axis=-1) * motion.fps < settings.contacts.speed_off_mps
+        for it in range(passes + 1):
             c = contacts[s]
             if motion.loop:
                 pe = np.concatenate([p[:-1] - travel, p[:-1], p + travel])
@@ -258,16 +296,29 @@ def lock_feet(motion: Motion, settings: FootLockSettings = DEFAULT_FOOTLOCK,
                 corr[s] = displacement(pe, ce, rh, settings.flat_band_m)[period:2 * period + 1]
             else:
                 corr[s] = displacement(p, c, rh, settings.flat_band_m)
-            if rh is None:
+            if rh is None or it == passes:
                 break
             low = (p[:, 1] + corr[s][:, 1]) < rh + settings.contacts.skim_height_m
-            grow = low & ~c & (np.roll(c, 1) | np.roll(c, -1))
+            # only slow frames: holding a frame that moves fast drags the foot back by a lot
+            grow = low & slow & ~c & (np.roll(c, 1) | np.roll(c, -1))
             if not motion.loop:
                 grow[0] &= bool(c[1]) if len(c) > 1 else False
                 grow[-1] &= bool(c[-2]) if len(c) > 1 else False
             if not grow.any():
                 break
             contacts[s] = c | grow
+        if rh is not None:
+            # a foot that leaves the floor fast but stays skimming it after the correction is
+            # lifted to the skim height instead (held, it would be dragged back; left low, it
+            # drags along the floor)
+            h = p[:, 1] + corr[s][:, 1]
+            drag = ~contacts[s] & ~slow & (h < rh + settings.contacts.skim_height_m)
+            corr[s][:, 1] += np.where(drag, rh + settings.contacts.skim_height_m - h, 0.0)
+    lo, hi = (x * sk.leg_length() for x in settings.fade_height_leg)
+    for s in "lr":
+        j = contact_point(motion, s)
+        h = pos[:, j, 1] - rest_height(motion, j, pos)
+        corr[s] = corr[s] * (1.0 - _smoothstep(np.clip((h - lo) / max(hi - lo, 1e-6), 0.0, 1.0)))[:, None]
     targets = {s: pos[:, sk.role(f"foot_{s}")] + corr[s] for s in "lr"}
     # how far the hips must come down so both legs can reach
     drop = np.zeros(f)
@@ -290,9 +341,10 @@ def lock_feet(motion: Motion, settings: FootLockSettings = DEFAULT_FOOTLOCK,
         vec[:, 1] = -dd
         out.move_joint_world(out.carrier(), vec)
     for s in "lr":
+        ref, trust = knee_guide(out, s, pos)
         out = apply_limb_ik(out, sk.role(f"upper_leg_{s}"), sk.role(f"lower_leg_{s}"), sk.role(f"foot_{s}"),
-                            targets[s], forward=knee_reference(out, s, pos), pole_bias=settings.pole_bias,
-                            knee_forward=settings.knee_forward, max_reach=1.0)
+                            targets[s], forward=ref, pole_bias=settings.pole_bias,
+                            knee_forward=settings.knee_forward, max_reach=1.0, forward_weight=trust)
     out.meta["footlock"] = {"hip_drop_max_m": float(drop.max()),
                             "contact_share": {s: float(np.mean(contacts[s])) for s in "lr"}}
     return out, contacts

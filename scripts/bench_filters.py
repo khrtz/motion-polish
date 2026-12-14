@@ -45,6 +45,21 @@ LEVELS = [("light", dict(rot_deg=0.5, pos_mm=2.0)), ("heavy", dict(rot_deg=1.5, 
 SEEDS = (0, 1, 2)
 
 
+def pick(rows: list[dict]) -> str:
+    """The default rule: among settings that keep at least 95 % of the fast swing's peak, the
+    lowest position error summed over both noise levels."""
+    ok = sorted((r for r in rows if r["peak_kept"] >= 0.95), key=lambda r: r["rmse_light"] + r["rmse_heavy"])
+    best = ok[0]
+    lines = ["Rule for the default: among settings that keep at least 0.95 of the fast swing peak, the lowest",
+             "light + heavy position RMSE. Ranking:", ""]
+    for r in ok:
+        lines.append(f"- {r['method']} ({r['params']}): {r['rmse_light'] + r['rmse_heavy']:.1f} mm")
+    lines += ["", f"Best by the rule: {best['method']} ({best['params']}). The default in `SmoothSettings` is",
+              "butterworth, cutoff_hz=6.0 (chosen on an earlier run of this bench); it is kept while it is",
+              "within 0.5 mm of the best."]
+    return "\n".join(lines)
+
+
 def main() -> int:
     walk, truth = synthetic.walk(cycles=3.0)
     swing = synthetic.swing()
@@ -99,7 +114,7 @@ def main() -> int:
                  "- contacts right: share of frames whose detected contact state matches the truth;\n"
                  "- fast swing peak kept: peak angular speed of the swinging upper arm after filtering the clean\n"
                  "  swing, over the clean peak (how much a fast, intended move is blunted).\n\n"
-                 + table + "\n")
+                 + table + "\n\n" + pick(rows) + "\n")
     return 0
 
 

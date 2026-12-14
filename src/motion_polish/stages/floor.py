@@ -13,7 +13,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 
 from ..motion import Motion
-from .footlock import knee_reference
+from .footlock import knee_guide
 from .ik import apply_limb_ik
 from .retarget import contact_rest_heights
 
@@ -71,8 +71,9 @@ def fix_floor(motion: Motion, settings: FloorSettings = DEFAULT_FLOOR) -> Motion
         lift = ease_up(deficit, w, out.loop)
         tgt = pos[:, foot].copy()
         tgt[:, 1] += lift
+        ref, trust = knee_guide(out, s, pos)
         out = apply_limb_ik(out, sk.role(f"upper_leg_{s}"), sk.role(f"lower_leg_{s}"), foot, tgt,
-                            forward=knee_reference(out, s, pos))
+                            forward=ref, forward_weight=trust)
     body_lift = 0.0
     if settings.body:
         pos = out.positions()

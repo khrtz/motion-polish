@@ -177,12 +177,12 @@ def smooth(motion: Motion, settings: SmoothSettings = DEFAULT_SMOOTH) -> Motion:
         else:
             out.translations[:, j] = filter_array(t, motion.fps, settings, False)
     if ankle_paths:
-        from .footlock import knee_reference
         from .ik import apply_limb_ik
-        pos = out.positions()
+        # the knee stays in the filtered leg's plane (no pull toward a reference direction: with
+        # one, the knee moved 45 mm from the truth on the bench walk, see docs/filters.md)
         for s, path in ankle_paths.items():
             out = apply_limb_ik(out, sk.role(f"upper_leg_{s}"), sk.role(f"lower_leg_{s}"), sk.role(f"foot_{s}"), path,
-                                forward=knee_reference(out, s, pos), max_reach=1.0)
+                                pole_bias=0.0, knee_forward=False, max_reach=1.0)
         if motion.loop:
             out.rotations[-1] = out.rotations[0]     # keep the loop closed exactly
     return out

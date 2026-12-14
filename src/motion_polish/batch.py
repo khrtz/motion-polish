@@ -251,7 +251,8 @@ def _write_outputs(cfg: RunConfig, job: ClipJob, res: Result, out_key: str, out_
         "outputs": outputs,
         "stages": [{"name": s.name, "status": s.status, "seconds": round(s.seconds, 4), "info": s.info}
                    for s in res.stages],
-        "audit": {"source": AU.values(res.source) if res.source is not None else None, **cmp.to_dict()},
+        "audit": {"source": AU.values(res.source) if res.source is not None else None, **cmp.to_dict(),
+                  "worse_from_stage": res.attribution},
         "jitter_mps2": {"before": AU.jitter(res.before) if res.before is not None else None,
                         "after": AU.jitter(res.motion)},
         "warnings": res.warnings,

@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import os
 
@@ -145,3 +146,22 @@ def test_audit_policy_gate(project):
     s = run(p, only="walk_*")
     assert s.exit_code == 1
     assert s.data["counts"]["audit_failed"] == 2
+
+
+def test_regression_is_traced_to_its_stage(walk, monkeypatch):
+    """A stage that breaks a check is named in Result.attribution and in the warnings."""
+    from motion_polish import pipeline as P
+    from motion_polish import quat as Q
+
+    m, _ = walk
+    def spin_arm(motion, settings):
+        out = motion.copy()
+        j = out.skeleton.role("upper_arm_l")
+        f = out.n_frames // 2
+        out.rotations[f:, j] = Q.mul(Q.from_axis_angle([0.0, 1.0, 0.0], np.radians(170.0)), out.rotations[f:, j])
+        return out
+    stages = [s if s.name != "rom" else dataclasses.replace(s, fn=spin_arm) for s in P.STAGES]
+    monkeypatch.setattr(P, "STAGES", stages)
+    res = P.polish(m, P.PolishSettings())
+    assert res.attribution.get("twist_flip") == "rom"
+    assert any("twist_flip" in w and "rom" in w for w in res.warnings)

@@ -163,6 +163,9 @@ class Result:
     source: Any = None          # motion-audit Report of the source on its own skeleton
     warnings: list[str] = field(default_factory=list)
     before: Motion | None = None  # the plain transfer itself
+    #: For each check the result is worse in than the plain transfer: the first stage after which
+    #: it was worse (only stages run in this call; cached ones are not re-measured).
+    attribution: dict[str, str] = field(default_factory=dict)
 
     def comparison(self) -> AU.Comparison:
         return AU.compare(self.baseline, self.final)
@@ -293,6 +296,7 @@ def polish(motion: Motion, settings: PolishSettings | None = None, target: Skele
                 if c is not None:
                     m, start = c, i + 1
                     break
+    trail: list[tuple[str, Motion]] = []
     for i, stage in enumerate(STAGES):
         spec = st.stages[stage.name]
         if not active(stage):
@@ -317,6 +321,7 @@ def polish(motion: Motion, settings: PolishSettings | None = None, target: Skele
             pre = AU.audit(m, th)
             k = 1.0
             done = False
+            first_worse: list[str] = []
             for _ in range(max(1, st.guard_tries)):
                 cand = stage.fn(m, _scaled(spec.settings, k))
                 cmp = AU.compare(pre, AU.audit(cand, th), only=GUARD_CHECKS)
@@ -324,11 +329,14 @@ def polish(motion: Motion, settings: PolishSettings | None = None, target: Skele
                     info = {"strength": k, **{kk: v for kk, v in cand.meta.items() if kk == stage.name}}
                     if k < 1.0:
                         status = "guard_reduced"
-                        warnings.append(f"{stage.name}: strength reduced to {k:g} to keep {GUARD_CHECKS & set(cmp.before)} from getting worse")
+                        info["worse_at_full_strength"] = first_worse
+                        warnings.append(f"{stage.name}: strength reduced to {k:g}; at full strength "
+                                        f"{', '.join(first_worse)} got worse")
                     m = cand
                     done = True
                     break
                 info = {"regressions": cmp.regressions + cmp.newly_failed}
+                first_worse = first_worse or sorted(set(info["regressions"]))
                 k *= 0.5
             if not done:
                 status = "guard_skipped"
@@ -343,10 +351,35 @@ def polish(motion: Motion, settings: PolishSettings | None = None, target: Skele
         rec = StageRecord(stage.name, status, time.perf_counter() - t0, _jsonable(info))
         records.append(rec)
         m.meta.setdefault("_stage_info", {})[stage.name] = rec.info
+        trail.append((stage.name, m))
         if on_stage:
             on_stage(stage.name, m)
     final = AU.audit(m, th, expected_speed=expected)
-    return Result(m, records, baseline, final, source_report, warnings, before)
+    attribution = _attribute(baseline, final, trail, th, expected)
+    for check, where in attribution.items():
+        warnings.append(f"{check} is worse than the plain transfer from the {where} stage on")
+    return Result(m, records, baseline, final, source_report, warnings, before, attribution)
+
+
+def _attribute(baseline: Any, final: Any, trail: list[tuple[str, Motion]], th: Any,
+               expected: float | None) -> dict[str, str]:
+    """The first stage after which each regressed check was worse than in the plain transfer."""
+    cmp = AU.compare(baseline, final)
+    bad = list(dict.fromkeys(cmp.regressions + cmp.newly_failed))
+    out: dict[str, str] = {}
+    if not bad or not trail:
+        return out
+    names = trail[-1][1].skeleton.names
+    for name, mm in trail:
+        if len(out) == len(bad):
+            break
+        if mm.skeleton.names != names:
+            continue        # before the retarget: not comparable with the plain transfer
+        c = AU.compare(baseline, AU.audit(mm, th, expected_speed=expected), only=set(bad) - set(out))
+        for check in c.regressions + c.newly_failed:
+            out.setdefault(check, name)
+    return out
+
 
 
 def _jsonable(x: Any) -> Any:

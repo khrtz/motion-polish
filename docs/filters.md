@@ -14,17 +14,28 @@ seeds 0, 1, 2.
 
 | filter | settings | position RMSE, light noise (mm) | heavy noise (mm) | contacts right, light | heavy | fast swing peak kept |
 |---|---|---:|---:|---:|---:|---:|
-| none | | 12.0 | 35.3 | 0.97 | 0.66 | 1.00 |
-| savgol | window_s=0.2, polyorder=3 | 10.6 | 22.0 | 0.96 | 0.94 | 0.97 |
-| savgol | window_s=0.3, polyorder=3 | 12.2 | 21.0 | 0.97 | 0.95 | 0.87 |
-| savgol | window_s=0.4, polyorder=3 | 16.7 | 22.0 | 0.94 | 0.94 | 0.67 |
-| savgol | window_s=0.3, polyorder=2 | 12.2 | 21.0 | 0.97 | 0.95 | 0.87 |
-| butterworth | cutoff_hz=4.0 | 11.7 | 19.8 | 0.96 | 0.95 | 0.84 |
-| butterworth | cutoff_hz=6.0 | 9.8 | 21.7 | 0.97 | 0.93 | 0.97 |
-| butterworth | cutoff_hz=8.0 | 9.5 | 24.5 | 0.96 | 0.83 | 1.01 |
-| gaussian | sigma_s=0.025 | 9.7 | 22.8 | 0.96 | 0.88 | 0.94 |
-| gaussian | sigma_s=0.04 | 12.7 | 20.8 | 0.96 | 0.95 | 0.85 |
-| gaussian | sigma_s=0.06 | 19.4 | 23.8 | 0.93 | 0.94 | 0.71 |
-| one_euro | min_cutoff_hz=1.0, beta=0.3 | 49.1 | 50.4 | 0.90 | 0.90 | 0.57 |
-| one_euro | min_cutoff_hz=1.5, beta=0.5 | 32.3 | 34.7 | 0.93 | 0.91 | 0.71 |
-| one_euro | min_cutoff_hz=3.0, beta=0.5 | 19.4 | 25.0 | 0.93 | 0.92 | 0.80 |
+| none | | 12.0 | 35.2 | 0.95 | 0.89 | 1.00 |
+| savgol | window_s=0.2, polyorder=3 | 7.2 | 20.5 | 0.94 | 0.93 | 0.98 |
+| savgol | window_s=0.3, polyorder=3 | 6.8 | 18.3 | 0.94 | 0.95 | 0.87 |
+| savgol | window_s=0.4, polyorder=3 | 8.4 | 16.5 | 0.96 | 0.95 | 0.66 |
+| savgol | window_s=0.3, polyorder=2 | 6.8 | 18.3 | 0.94 | 0.95 | 0.87 |
+| butterworth | cutoff_hz=4.0 | 6.6 | 17.2 | 0.94 | 0.95 | 0.84 |
+| butterworth | cutoff_hz=6.0 | 7.2 | 20.6 | 0.94 | 0.93 | 0.97 |
+| butterworth | cutoff_hz=8.0 | 8.2 | 24.0 | 0.94 | 0.92 | 1.01 |
+| gaussian | sigma_s=0.025 | 8.0 | 22.1 | 0.94 | 0.93 | 0.94 |
+| gaussian | sigma_s=0.04 | 8.8 | 18.6 | 0.94 | 0.94 | 0.85 |
+| gaussian | sigma_s=0.06 | 13.7 | 19.4 | 0.96 | 0.96 | 0.71 |
+| one_euro | min_cutoff_hz=1.0, beta=0.3 | 37.1 | 38.7 | 0.88 | 0.91 | 0.57 |
+| one_euro | min_cutoff_hz=1.5, beta=0.5 | 23.1 | 26.2 | 0.90 | 0.93 | 0.70 |
+| one_euro | min_cutoff_hz=3.0, beta=0.5 | 14.3 | 21.2 | 0.95 | 0.93 | 0.80 |
+
+Rule for the default: among settings that keep at least 0.95 of the fast swing peak, the lowest
+light + heavy position RMSE. Ranking:
+
+- savgol (window_s=0.2, polyorder=3): 27.7 mm
+- butterworth (cutoff_hz=6.0): 27.8 mm
+- butterworth (cutoff_hz=8.0): 32.2 mm
+
+Best by the rule: savgol (window_s=0.2, polyorder=3). The default in `SmoothSettings` is
+butterworth, cutoff_hz=6.0 (chosen on an earlier run of this bench); it is kept while it is
+within 0.5 mm of the best.
