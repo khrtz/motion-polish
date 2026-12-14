@@ -229,7 +229,7 @@ one way at a time with `degrade` (`everything`: all of them). `examples/degraded
 |---|---|---:|---:|---:|---:|---:|
 | walk_clean | none | 0.087 → 0 | 10.3 → 0 | 5.7 → 0 | 37.7 → 23.2 | 8.4 → 5.7 |
 | walk_jitter | 1.0° rotation and 3 mm hips noise | 0.120 → 0 | 16.1 → 0 | 5.7 → 0 | 38.2 → 24.2 | 43.5 → 9.2 |
-| walk_slide | planted feet slip 75 % | 0.108 → 0 | 18.1 → 0 | 5.7 → 0 | 37.7 → 23.2 | 8.4 → 5.2 |
+| walk_slide | body travels 75 % of what the legs walk (planted feet skate) | 0.108 → 0 | 18.1 → 0 | 5.7 → 0 | 37.7 → 23.2 | 8.4 → 5.2 |
 | walk_seam | 10° and 15 mm step at the seam | 0.124 → 0 | 12.0 → 0 | 132 → 0 | 37.7 → 23.2 | 8.5 → 6.6 |
 | walk_twist | 170° flips for 2 frames | 0.087 → 0 | 10.3 → 0 | 5.7 → 0 | 171 → 23.2 | 11.0 → 5.7 |
 | walk_sink | whole clip 25 mm lower | 0.087 → 0 | 10.3 → 0 | 5.7 → 0 | 37.7 → 23.2 | 8.4 → 5.7 |
