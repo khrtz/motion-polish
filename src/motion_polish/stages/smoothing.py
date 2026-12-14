@@ -183,4 +183,6 @@ def smooth(motion: Motion, settings: SmoothSettings = DEFAULT_SMOOTH) -> Motion:
         for s, path in ankle_paths.items():
             out = apply_limb_ik(out, sk.role(f"upper_leg_{s}"), sk.role(f"lower_leg_{s}"), sk.role(f"foot_{s}"), path,
                                 forward=knee_reference(out, s, pos), max_reach=1.0)
+        if motion.loop:
+            out.rotations[-1] = out.rotations[0]     # keep the loop closed exactly
     return out
