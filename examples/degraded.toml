@@ -1,0 +1,27 @@
+# One CMU walk cycle with deliberate damage (scripts/make_degraded.py), onto the UAL mannequin.
+#   python scripts/fetch_cmu.py && python scripts/make_degraded.py
+#   motion-polish run examples/degraded.toml
+[run]
+name = "degraded"
+cache_dir = "../out/cache/degraded"
+jobs = 2
+
+[[inputs]]
+path = "../data/degraded/walk_*.bvh"
+bone_map = "cmu"
+loop = true
+
+[target]
+skeleton = "../demo/assets/quaternius_ual/UAL1_Standard.glb"
+bone_map = "ual"
+
+[stages.loop]
+enabled = true
+search = false             # the input already is one cycle: only blend its seam
+
+[output]
+dir = "../out/degraded"
+formats = ["glb"]
+
+[audit]
+fail_on = "regression"

@@ -88,7 +88,11 @@ def compare(before: MA.Report, after: MA.Report, *, rel_tol: float = 0.05, abs_t
     b, a = values(before), values(after)
     tol = {"foot_slide_total": 0.005, "loop_seam": 0.2, "floor_penetration": 0.5, "twist_flip": 1.0,
            "foot_slide_moving": 0.005, "foot_slide_standing": 0.002, "stance_speed_spread": 0.01,
-           "speed_match": 0.01, "foot_speed_ratio": 0.01}
+           "speed_match": 0.01, "foot_speed_ratio": 0.01,
+           # motion-audit judges a knee against its foot's heading; early in a swing the foot points
+           # down and slightly back and a knee bent forward reads as reversed (seen on CMU walks and
+           # runs). A frame or two more or less of that is not a regression.
+           "knee_reversal": 2.0}
     tol.update(abs_tol or {})
     cmp = Comparison(b, a)
     for name, av in a.items():

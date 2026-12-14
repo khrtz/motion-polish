@@ -338,6 +338,8 @@ def polish(motion: Motion, settings: PolishSettings | None = None, target: Skele
             info = dict(m.meta.get(stage.name, {}))
         if stage.name == "retime" and expected is None and "retime" in m.meta:
             expected = m.meta["retime"]["target_speed"]
+        if m.loop and stage.name not in ("in_place", "resample", "retarget", "root_motion"):
+            m.close_loop()
         rec = StageRecord(stage.name, status, time.perf_counter() - t0, _jsonable(info))
         records.append(rec)
         m.meta.setdefault("_stage_info", {})[stage.name] = rec.info

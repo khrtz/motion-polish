@@ -148,6 +148,18 @@ class Motion:
             d = Q.rotate(Q.inv(rot[0, p]), d)
         return j, d
 
+    def close_loop(self) -> None:
+        """For a loop: make the last frame repeat the first exactly (rotations, and translations
+        plus the travel per cycle on the carrier). Stages that work frame by frame can leave the
+        two a fraction of a millimetre apart."""
+        if not self.loop:
+            return
+        j, travel = self.loop_travel_local()
+        self.rotations[-1] = self.rotations[0]
+        t = self.translations[0].copy()
+        t[j] = self.translations[0, j] + travel
+        self.translations[-1] = t
+
     def hips_world(self) -> FloatArray:
         return self.positions()[:, self.skeleton.role("hips")]
 
