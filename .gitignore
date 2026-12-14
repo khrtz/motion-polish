@@ -1,0 +1,22 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.json
+htmlcov/
+.env
+# downloaded motion data (CMU: fetched by scripts/fetch_cmu.py, not redistributed)
+data/
+# run outputs and caches
+out/
+**/out/
+.motion-polish-cache/
+**/.motion-polish-cache/
+docs/images/_work/

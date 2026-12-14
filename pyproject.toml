@@ -1,0 +1,54 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "motion-polish"
+version = "0.1.0"
+description = "Retarget and clean up motion capture, generated motion and library clips into game-ready animation: foot locking, jitter, twist flips, floor, loops, retiming, overlap. Measured with motion-audit."
+readme = "README.en.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "khrtz" }]
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.22",
+    "scipy>=1.8",
+    "motion-audit @ git+https://github.com/khrtz/motion-audit",
+    "tomli>=1.1; python_version < '3.11'",
+]
+keywords = ["animation", "motion capture", "retargeting", "foot sliding", "bvh", "gltf", "game development"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "License :: OSI Approved :: MIT License",
+    "Topic :: Multimedia :: Graphics :: 3D Modeling",
+    "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+yaml = ["pyyaml>=5.4"]
+figures = ["matplotlib>=3.5", "pillow>=9"]
+test = ["pytest>=7"]
+
+[project.scripts]
+motion-polish = "motion_polish.cli:main"
+
+[project.urls]
+Repository = "https://github.com/khrtz/motion-polish"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/motion_polish"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "cmu: needs the CMU files fetched by scripts/fetch_cmu.py (MOTION_POLISH_CMU=1)",
+    "blender: needs Blender (MOTION_POLISH_BLENDER_TESTS=1, MOTION_POLISH_BLENDER=<path>)",
+]
